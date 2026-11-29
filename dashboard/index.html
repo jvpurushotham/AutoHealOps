@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoHealOps</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>AutoHealOps</h1>
+      <span class="sub">self-healing operations</span>
+    </div>
+    <div class="top-right">
+      <span id="overall" class="pill" role="status">loading…</span>
+      <label class="toggle"><input type="checkbox" id="includeTest" checked> include test &amp; simulated</label>
+      <span id="refreshed" class="muted"></span>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <section aria-labelledby="h-metrics">
+      <h2 id="h-metrics">Reliability <span class="muted small" id="metricsScope"></span></h2>
+      <div class="tiles" id="tiles"></div>
+      <p class="muted small" id="metricsNote">Computed only from recorded incidents, attempts and health samples. “–” means no data yet.</p>
+    </section>
+
+    <section aria-labelledby="h-health">
+      <h2 id="h-health">Service health</h2>
+      <div class="grid2">
+        <div class="card">
+          <table id="services"><thead><tr><th>Host</th><th>Service</th><th>State</th><th>Updated</th></tr></thead><tbody></tbody></table>
+          <p class="muted small" id="servicesEmpty" hidden>No monitoring events received yet. Services appear here after their first state change.</p>
+        </div>
+        <div class="card">
+          <h3>HTTP availability <span class="muted small">(last 30 min, engine health checks)</span></h3>
+          <svg id="strip" class="strip" viewBox="0 0 300 28" preserveAspectRatio="none" role="img" aria-label="Availability samples"></svg>
+          <p id="availText" class="muted small"></p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-active">
+      <h2 id="h-active">Needs attention</h2>
+      <div id="active" class="stack"></div>
+    </section>
+
+    <section id="testPanel" aria-labelledby="h-test" hidden>
+      <h2 id="h-test">Controlled failure testing</h2>
+      <div class="card">
+        <p class="muted small">Injects a safe, predefined fault through an allowlisted playbook, then watch detection → recovery → verification below. Incidents caused this way are labelled <b>test</b>.</p>
+        <div class="btns">
+          <button data-scn="nginx_stop">Stop nginx</button>
+          <button data-scn="nginx_break">Break nginx config</button>
+          <button data-scn="disk_fill">Fill disk</button>
+          <button data-scn="restore" class="ghost">Restore</button>
+        </div>
+        <p id="testMsg" class="muted small" role="status"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-hist">
+      <h2 id="h-hist">Incident history</h2>
+      <div class="card scroll">
+        <table id="incidents">
+          <thead><tr><th>#</th><th>Detected</th><th>Service</th><th>Status</th><th>Cause</th><th>Attempts</th><th>Recovery time</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="muted small" id="incEmpty" hidden>No incidents recorded.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-audit">
+      <h2 id="h-audit">Audit trail</h2>
+      <div class="card scroll"><table id="audit"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>#</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section aria-labelledby="h-policy">
+      <h2 id="h-policy">Remediation policy</h2>
+      <div class="card scroll">
+        <table id="policies"><thead><tr><th>Service</th><th>Action</th><th>Playbook</th><th>Triggers on</th><th>Approval</th></tr></thead><tbody></tbody></table>
+        <p class="muted small" id="limits"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# cloud-init user data: minimal, role-neutral bootstrap.
+# Everything role-specific (Puppet, Nagios, Ansible) is applied afterwards by
+# scripts/deploy.sh so that it is visible, repeatable and debuggable over SSH.
+set -euxo pipefail
+
+hostnamectl set-hostname ${hostname}
+
+# Local name resolution: keep the hostname resolvable, and make the Puppet
+# server reachable under the conventional name "puppet".
+grep -q "${hostname}" /etc/hosts || echo "127.0.1.1 ${hostname}" >> /etc/hosts
+grep -qE '[[:space:]]puppet$' /etc/hosts || echo "${puppet_server_ip} puppet" >> /etc/hosts
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y --no-install-recommends \
+  ca-certificates curl wget rsync python3 python3-apt chrony
+
+install -d -m 0755 /var/lib/autohealops
+install -d -m 0755 /var/log/autohealops
+
+touch /var/lib/autohealops/bootstrap.done

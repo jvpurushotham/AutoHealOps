@@ -1,0 +1,5 @@
+---
+# __MONITOR_IP__ is replaced by scripts/setup_monitor.sh with the monitor's private IP.
+monitoring_agent::allowed_hosts:
+  - 127.0.0.1
+  - __MONITOR_IP__

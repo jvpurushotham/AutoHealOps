@@ -1,0 +1,21 @@
+---
+# Tunables for the recovery playbooks. Override with -e on the command line.
+
+nginx_service: nginx
+nginx_binary: /usr/sbin/nginx
+
+# HTTP verification
+health_url: "http://127.0.0.1/health"
+app_url: "http://127.0.0.1/"
+health_expected_status: 200
+
+# Bounded retry of the post-restart verification (Ansible until/retries/delay)
+verify_retries: 6
+verify_delay_seconds: 5
+
+# Disk diagnostics (read-only)
+disk_warn_percent_used: 80
+large_file_min_size: "50M"
+log_dirs:
+  - /var/log
+  - /tmp

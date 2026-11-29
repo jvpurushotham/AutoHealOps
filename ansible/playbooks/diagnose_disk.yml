@@ -1,0 +1,53 @@
+---
+# READ-ONLY disk-pressure diagnostics. Deletes nothing.
+# Per the project's safety rule, disk pressure starts with diagnostics; any
+# cleanup / log rotation is a separate, explicitly approved playbook (later phase).
+- name: Diagnose disk usage
+  hosts: workload
+  gather_facts: true
+  gather_subset: ["!all", "!min", "mounts"]
+  become: true
+
+  tasks:
+    - name: Filesystem usage
+      ansible.builtin.command: df -h --output=source,size,used,avail,pcent,target -x tmpfs -x devtmpfs
+      register: df_out
+      changed_when: false
+
+    - name: Root filesystem percent used
+      ansible.builtin.shell: "df --output=pcent / | tail -1 | tr -dc '0-9'"
+      register: root_pct
+      changed_when: false
+
+    - name: Largest directories under /var (top 10)
+      ansible.builtin.shell: "du -xh --max-depth=2 /var 2>/dev/null | sort -rh | head -10"
+      register: du_var
+      changed_when: false
+
+    - name: Files larger than threshold in approved log dirs
+      ansible.builtin.find:
+        paths: "{{ log_dirs }}"
+        recurse: true
+        size: "{{ large_file_min_size }}"
+        file_type: file
+      register: big_files
+
+    - name: Journal disk usage
+      ansible.builtin.command: journalctl --disk-usage
+      register: journal_usage
+      changed_when: false
+      failed_when: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "ROOT_USED_PERCENT={{ root_pct.stdout }} (warn at {{ disk_warn_percent_used }})"
+          - "{{ df_out.stdout_lines }}"
+          - "Top /var directories: {{ du_var.stdout_lines }}"
+          - "Large files (>{{ large_file_min_size }}): {{ big_files.files | map(attribute='path') | list }}"
+          - "{{ journal_usage.stdout | default('journal usage unavailable') }}"
+
+    - name: Flag pressure (non-zero exit so callers can alert)
+      ansible.builtin.fail:
+        msg: "Disk pressure: / is {{ root_pct.stdout }}% used (threshold {{ disk_warn_percent_used }}%). Review the report above; no files were changed."
+      when: (root_pct.stdout | int) >= (disk_warn_percent_used | int)

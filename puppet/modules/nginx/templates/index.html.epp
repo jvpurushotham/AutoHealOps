@@ -1,0 +1,19 @@
+<%- | String $app_name, String $hostname | -%>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= $app_name %></title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; }
+    .ok  { color: #1a7f37; font-weight: 600; }
+    small { color: #666; }
+  </style>
+</head>
+<body>
+  <h1><%= $app_name %></h1>
+  <p>Status: <span class="ok">online</span></p>
+  <p><small>Served by <%= $hostname %> &middot; configuration managed by Puppet</small></p>
+</body>
+</html>

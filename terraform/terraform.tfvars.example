@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars and edit. terraform.tfvars is git-ignored.
+
+aws_region = "ap-south-1"
+
+# Your public IP as a /32 (find it with: curl -s https://checkip.amazonaws.com)
+admin_cidr = "203.0.113.10/32"
+
+# Contents of your SSH public key
+public_key = "ssh-ed25519 AAAA... you@example"
+
+# Optional overrides
+# monitor_instance_type  = "t3.medium"
+# workload_instance_type = "t3.micro"
+# http_cidr              = "0.0.0.0/0"

@@ -1,0 +1,10 @@
+<%- | String $allowed_hosts, Integer $disk_warn_pct, Integer $disk_crit_pct, String $load_warn, String $load_crit | -%>
+# Managed by Puppet (module monitoring_agent).
+# Included by /etc/nagios/nrpe.cfg via include_dir, after its own allowed_hosts,
+# so the value below takes precedence.
+allowed_hosts=<%= $allowed_hosts %>
+
+# Fixed command set. Prefixed "ah_" so they never collide with stock commands.
+command[ah_nginx_proc]=/usr/lib/nagios/plugins/check_procs -c 1: -C nginx
+command[ah_disk_root]=/usr/lib/nagios/plugins/check_disk -w <%= $disk_warn_pct %>% -c <%= $disk_crit_pct %>% -p /
+command[ah_load]=/usr/lib/nagios/plugins/check_load -w <%= $load_warn %> -c <%= $load_crit %>

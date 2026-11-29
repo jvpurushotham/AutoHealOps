@@ -1,0 +1,47 @@
+---
+# Independent verification: BOTH the local service state AND the application's
+# HTTP response must pass. Read-only; makes no changes.
+#
+#   ansible-playbook playbooks/verify_recovery.yml
+#   ansible-playbook playbooks/verify_recovery.yml -e verify_retries=1   # single check
+- name: Verify nginx service and HTTP health
+  hosts: workload
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Collect service state
+      ansible.builtin.service_facts:
+
+    - name: Assert nginx is running (systemd)
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services[nginx_service ~ '.service'] is defined
+          - ansible_facts.services[nginx_service ~ '.service'].state == 'running'
+        fail_msg: "{{ nginx_service }} is not running"
+        success_msg: "{{ nginx_service }} is running"
+
+    - name: Application health endpoint responds
+      ansible.builtin.uri:
+        url: "{{ health_url }}"
+        status_code: "{{ health_expected_status }}"
+        timeout: 5
+        return_content: false
+      register: health
+      until: health.status == health_expected_status
+      retries: "{{ verify_retries }}"
+      delay: "{{ verify_delay_seconds }}"
+
+    - name: Application front page responds
+      ansible.builtin.uri:
+        url: "{{ app_url }}"
+        status_code: "{{ health_expected_status }}"
+        timeout: 5
+      register: front
+      until: front.status == health_expected_status
+      retries: "{{ verify_retries }}"
+      delay: "{{ verify_delay_seconds }}"
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "VERIFIED: {{ nginx_service }} running, /health={{ health.status }}, /={{ front.status }}"

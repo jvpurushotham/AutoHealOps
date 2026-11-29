@@ -1,0 +1,79 @@
+---
+# Approved recovery action for "nginx is down / site unhealthy".
+#
+# Sequence:
+#   1. Inspect the service.
+#   2. Validate the nginx configuration (nginx -t). If it is INVALID the playbook
+#      stops WITHOUT restarting and reports it: a restart cannot fix a bad config,
+#      and Puppet owns restoring the approved configuration.
+#   3. Start/restart nginx.
+#   4. Verify service state and HTTP, with bounded retries.
+#
+# Exit status is non-zero if recovery did not succeed, so callers can escalate.
+# Nothing here deletes files or reboots the host.
+- name: Recover nginx
+  hosts: workload
+  gather_facts: false
+  become: true
+  serial: 1   # never touch more than one host at a time
+
+  tasks:
+    - name: Inspect current nginx state
+      ansible.builtin.systemd:
+        name: "{{ nginx_service }}"
+      register: nginx_before
+      changed_when: false
+
+    - name: Note pre-recovery state
+      ansible.builtin.debug:
+        msg: "nginx ActiveState={{ nginx_before.status.ActiveState | default('unknown') }}, SubState={{ nginx_before.status.SubState | default('unknown') }}"
+
+    - name: Validate nginx configuration before touching the service
+      ansible.builtin.command: "{{ nginx_binary }} -t"
+      register: nginx_conf_test
+      changed_when: false
+      failed_when: false
+
+    - name: Stop if the configuration is invalid (needs Puppet / a human, not a restart)
+      ansible.builtin.fail:
+        msg: >-
+          nginx configuration test failed; NOT restarting.
+          Output: {{ nginx_conf_test.stderr | default(nginx_conf_test.stdout) }}
+      when: nginx_conf_test.rc != 0
+
+    - name: Restart nginx if it is not active (fresh start for a failed unit)
+      ansible.builtin.systemd:
+        name: "{{ nginx_service }}"
+        state: restarted
+        daemon_reload: true
+      when: nginx_before.status.ActiveState | default('') != 'active'
+      register: nginx_restart
+
+    - name: Wait for port 80 to accept connections
+      ansible.builtin.wait_for:
+        port: 80
+        host: 127.0.0.1
+        timeout: 30
+
+    - name: Verify HTTP health (bounded retries)
+      ansible.builtin.uri:
+        url: "{{ health_url }}"
+        status_code: "{{ health_expected_status }}"
+        timeout: 5
+      register: health
+      until: health.status == health_expected_status
+      retries: "{{ verify_retries }}"
+      delay: "{{ verify_delay_seconds }}"
+
+    - name: Verify nginx is active after recovery
+      ansible.builtin.systemd:
+        name: "{{ nginx_service }}"
+      register: nginx_after
+      changed_when: false
+      failed_when: nginx_after.status.ActiveState != 'active'
+
+    - name: Recovery summary
+      ansible.builtin.debug:
+        msg: >-
+          RECOVERED: before={{ nginx_before.status.ActiveState | default('unknown') }},
+          restarted={{ nginx_restart is changed }}, /health={{ health.status }}

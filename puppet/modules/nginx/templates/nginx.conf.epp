@@ -1,0 +1,47 @@
+<%- | String $docroot, Integer $worker_connections | -%>
+# Managed by Puppet (module nginx). Manual edits will be reverted.
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+    worker_connections <%= $worker_connections %>;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    sendfile on;
+    server_tokens off;
+    keepalive_timeout 65;
+
+    access_log /var/log/nginx/access.log;
+    error_log  /var/log/nginx/error.log;
+
+    server {
+        listen 80 default_server;
+        server_name _;
+        root <%= $docroot %>;
+        index index.html;
+
+        location / {
+            try_files $uri $uri/ =404;
+        }
+
+        # Health endpoint used by Nagios (check_http) and the Ansible verifier.
+        location = /health {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        # Local-only metrics, reserved for later phases.
+        location = /nginx_status {
+            stub_status;
+            allow 127.0.0.1;
+            deny all;
+        }
+    }
+}

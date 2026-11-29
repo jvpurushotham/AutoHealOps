@@ -1,0 +1,129 @@
+---
+# Controlled failure testing (safe, reversible, predefined faults only).
+# Reachable only through the engine's test-mode API or by running it by hand:
+#
+#   ansible-playbook playbooks/inject_fault.yml -e scenario=nginx_stop
+#   ansible-playbook playbooks/inject_fault.yml -e scenario=restore
+#
+# Scenarios: nginx_stop | nginx_break | disk_fill | restore
+# Nothing outside the files this playbook creates is ever deleted.
+- name: Inject a controlled fault
+  hosts: workload
+  gather_facts: false
+  become: true
+  serial: 1
+
+  vars:
+    sim_dir: /var/lib/autohealops-sim
+    conf_path: /etc/nginx/nginx.conf
+    conf_backup: /var/lib/autohealops-sim/nginx.conf.orig
+    fill_path: /var/tmp/autoheal_sim_fill.bin
+    fill_mb: 1024
+    scenarios: [nginx_stop, nginx_break, disk_fill, restore]
+
+  tasks:
+    - name: Refuse unknown scenarios
+      ansible.builtin.assert:
+        that:
+          - scenario is defined
+          - scenario in scenarios
+          - (fill_mb | string) is match('^[0-9]{1,4}$')
+          - (fill_mb | int) >= 1 and (fill_mb | int) <= 4096
+        fail_msg: "scenario must be one of {{ scenarios }}"
+
+    # ---------------------------------------------------------------- nginx_stop
+    - name: Stop nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: stopped
+      when: scenario == 'nginx_stop'
+
+    # ---------------------------------------------------------------- nginx_break
+    - name: Create the backup directory
+      ansible.builtin.file:
+        path: "{{ sim_dir }}"
+        state: directory
+        mode: "0755"
+      when: scenario == 'nginx_break'
+
+    - name: Back up the current nginx.conf (only once)
+      ansible.builtin.copy:
+        src: "{{ conf_path }}"
+        dest: "{{ conf_backup }}"
+        remote_src: true
+        force: false
+        mode: "0644"
+      when: scenario == 'nginx_break'
+
+    - name: Append an invalid directive
+      ansible.builtin.lineinfile:
+        path: "{{ conf_path }}"
+        line: "this_is_not_a_directive on;"
+      when: scenario == 'nginx_break'
+
+    - name: Stop nginx so the broken config matters
+      ansible.builtin.systemd:
+        name: nginx
+        state: stopped
+      when: scenario == 'nginx_break'
+
+    # ---------------------------------------------------------------- disk_fill
+    - name: Free space on /var/tmp (MB)
+      ansible.builtin.shell: "df --output=avail -BM /var/tmp | tail -1 | tr -dc '0-9'"
+      register: avail_mb
+      changed_when: false
+      when: scenario == 'disk_fill'
+
+    - name: Keep at least 500 MB of headroom
+      ansible.builtin.assert:
+        that: (avail_mb.stdout | int) > ((fill_mb | int) + 500)
+        fail_msg: "Refusing: only {{ avail_mb.stdout }} MB free; would leave less than 500 MB."
+      when: scenario == 'disk_fill'
+
+    - name: Allocate the filler file
+      ansible.builtin.command: "fallocate -l {{ fill_mb | int }}M {{ fill_path }}"
+      args:
+        creates: "{{ fill_path }}"
+      when: scenario == 'disk_fill'
+
+    # ---------------------------------------------------------------- restore
+    - name: Remove the filler file (only the file this playbook created)
+      ansible.builtin.file:
+        path: "{{ fill_path }}"
+        state: absent
+      when: scenario == 'restore'
+
+    - name: Check whether a config backup exists
+      ansible.builtin.stat:
+        path: "{{ conf_backup }}"
+      register: backup
+      when: scenario == 'restore'
+
+    - name: Restore the original nginx.conf
+      ansible.builtin.copy:
+        src: "{{ conf_backup }}"
+        dest: "{{ conf_path }}"
+        remote_src: true
+        mode: "0644"
+      when: scenario == 'restore' and backup.stat.exists
+
+    - name: Remove the backup
+      ansible.builtin.file:
+        path: "{{ conf_backup }}"
+        state: absent
+      when: scenario == 'restore'
+
+    - name: Validate the configuration before starting nginx
+      ansible.builtin.command: /usr/sbin/nginx -t
+      changed_when: false
+      when: scenario == 'restore'
+
+    - name: Start nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: started
+      when: scenario == 'restore'
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: "scenario {{ scenario }} applied"

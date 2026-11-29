@@ -1,0 +1,24 @@
+[Unit]
+Description=AutoHealOps incident engine and dashboard
+After=network-online.target nagios4.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs as the nagios user: it already owns the SSH key, the Ansible tree and the state directory.
+User=nagios
+Group=nagios
+WorkingDirectory=/opt/autohealops
+EnvironmentFile=/etc/autohealops/engine.env
+# Bound to localhost on purpose. Reach it with an SSH tunnel; never expose it publicly.
+ExecStart=/opt/autohealops/venv/bin/uvicorn incident_engine.main:create_app --factory --host 127.0.0.1 --port 8000 --log-level info
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/autohealops /var/log/autohealops
+
+[Install]
+WantedBy=multi-user.target
