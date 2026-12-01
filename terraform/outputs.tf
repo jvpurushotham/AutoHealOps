@@ -3,6 +3,11 @@ output "monitor_public_ip" {
   value       = aws_instance.monitor.public_ip
 }
 
+output "admin_cidr" {
+  description = "CIDR allowed to reach SSH and the Nagios UI on the monitor node."
+  value       = var.admin_cidr
+}
+
 output "monitor_private_ip" {
   description = "Private IP of the monitor node."
   value       = aws_instance.monitor.private_ip

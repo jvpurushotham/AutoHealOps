@@ -8,6 +8,7 @@ set -euo pipefail
 REPO_DIR="${REPO_DIR:-/home/ubuntu/autohealops}"
 WORKLOAD_IP="${WORKLOAD_IP:?WORKLOAD_IP is required}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-root@localhost}"
+ADMIN_CIDR="${ADMIN_CIDR:-192.168.56.0/24}"
 
 NAGIOS_CFG=/etc/nagios4/nagios.cfg
 CONF_DST=/etc/nagios4/conf.d/autohealops
@@ -20,6 +21,7 @@ KEY_SRC=/home/ubuntu/.ssh/autohealops_ansible
 # Reject anything that could break out of the sed replacement or a config line.
 [[ "$WORKLOAD_IP" =~ ^[0-9.]+$ ]] || { echo "invalid WORKLOAD_IP" >&2; exit 1; }
 [[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+@-]+$ ]] || { echo "invalid ADMIN_EMAIL" >&2; exit 1; }
+[[ "$ADMIN_CIDR" =~ ^[0-9./]+$ ]] || { echo "invalid ADMIN_CIDR" >&2; exit 1; }
 
 echo "--> Event handler scripts"
 install -d -m 0755 "$HANDLER_DST"
@@ -89,6 +91,16 @@ chmod 0640 /etc/nagios4/htdigest.users
 
 echo "--> Starting services"
 a2enmod auth_digest authz_core >/dev/null 2>&1 || true
+# Nagios Hosts/Services pages are CGI executables; without this module Apache
+# serves the ELF files as downloads instead of running them.
+a2enmod cgi >/dev/null
+# Debian restricts the Nagios UI to private networks by default. Add the
+# same administrator CIDR used by the AWS security group, preserving local access.
+APACHE_NAGIOS_CFG=/etc/apache2/conf-available/nagios4-cgi.conf
+if [[ -f "$APACHE_NAGIOS_CFG" ]]; then
+  sed -i -E "s|^[[:space:]]*Require ip.*$|    Require ip ::1/128 fc00::/7 fe80::/10 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 ${ADMIN_CIDR}|" "$APACHE_NAGIOS_CFG"
+  apache2ctl configtest
+fi
 systemctl enable --now apache2 nagios4
 systemctl restart apache2
 systemctl reload nagios4 || systemctl restart nagios4

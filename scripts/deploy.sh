@@ -19,6 +19,7 @@ if [[ "${MODE:-aws}" == "local" ]]; then
   # Vagrant lab (see Vagrantfile): fixed host-only addresses.
   MON_PUB="192.168.56.10"; MON_PRIV="192.168.56.10"; WL_PRIV="192.168.56.11"
   NAGIOS_URL="http://${MON_PUB}/nagios4/"; APP_URL="http://${WL_PRIV}/"
+  ADMIN_CIDR="192.168.56.0/24"
   # Terraform normally generates the inventory; write the equivalent here.
   cat > "$ROOT/ansible/inventory/hosts.ini" <<EOF
 [monitor]
@@ -36,6 +37,7 @@ else
   MON_PRIV="$(tf_out monitor_private_ip)"
   WL_PRIV="$(tf_out workload_private_ip)"
   NAGIOS_URL="$(tf_out nagios_url)"; APP_URL="$(tf_out workload_url)"
+  ADMIN_CIDR="$(tf_out admin_cidr)"
 fi
 
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
@@ -47,14 +49,16 @@ step() { printf '\n==> %s\n' "$*"; }
 
 step "Waiting for cloud-init bootstrap on both nodes"
 for _ in $(seq 1 40); do
-  if mon 'test -f /var/lib/autohealops/bootstrap.done' 2>/dev/null \
-     && wl 'test -f /var/lib/autohealops/bootstrap.done' 2>/dev/null; then
+  # The bootstrap directory is root-owned on some images, so check the marker
+  # through sudo rather than relying on the SSH user's directory permissions.
+  if mon 'sudo test -f /var/lib/autohealops/bootstrap.done' 2>/dev/null \
+     && wl 'sudo test -f /var/lib/autohealops/bootstrap.done' 2>/dev/null; then
     break
   fi
   sleep 10
 done
-mon 'test -f /var/lib/autohealops/bootstrap.done'
-wl  'test -f /var/lib/autohealops/bootstrap.done'
+mon 'sudo test -f /var/lib/autohealops/bootstrap.done'
+wl  'sudo test -f /var/lib/autohealops/bootstrap.done'
 
 step "Syncing repository to the monitor node"
 rsync -az --delete \
@@ -71,7 +75,7 @@ step "Configuring the workload node (Puppet agent -> nginx + NRPE)"
 wl "sudo bash -s -- '${ANSIBLE_PUBKEY}'" < "$ROOT/scripts/setup_workload.sh"
 
 step "Installing Nagios configuration and the event handler"
-mon "sudo WORKLOAD_IP='${WL_PRIV}' MONITOR_IP='${MON_PRIV}' REPO_DIR='${REMOTE_DIR}' \
+mon "sudo WORKLOAD_IP='${WL_PRIV}' MONITOR_IP='${MON_PRIV}' ADMIN_CIDR='${ADMIN_CIDR}' REPO_DIR='${REMOTE_DIR}' \
      ADMIN_EMAIL='${ADMIN_EMAIL:-root@localhost}' bash ${REMOTE_DIR}/scripts/install_nagios_config.sh"
 
 step "Installing the incident engine and dashboard (Python service on the monitor, localhost only)"
